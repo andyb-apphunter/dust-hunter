@@ -125,7 +125,7 @@ body.gate nav { display:none; }
 .pill.bad { color:var(--pink-strong); }
 nav { position:fixed; left:0; right:0; bottom:0; z-index:5; background:var(--card); border-top:1px solid var(--line);
   padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px)); }
-nav div { max-width:640px; margin:0 auto; display:grid; grid-template-columns:repeat(6,1fr); gap:2px; }
+nav div { max-width:640px; margin:0 auto; display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:2px; }
 nav button { min-height:50px; border-radius:12px; font-weight:800; font-size:12px; padding:0 2px; color:var(--muted); text-align:center; }
 nav button[aria-current="page"] { background:var(--acc); color:var(--text); }
 #sheet { position:fixed; inset:0; z-index:10; background:rgba(20,40,40,.45); display:flex; align-items:flex-end; justify-content:center; }
@@ -194,8 +194,8 @@ const SEED=[
 /* ===================== storage ===================== */
 /* All data lives in the household's Firebase database. Records are grouped into a few documents:
    tasks, people, feedback, meta, done-YYYY and plans-YYYY. Each record keeps "u" (last changed). */
-const COLLS=["tasks","done","plans","people","feedback","meta","todos"];
-const empty=()=>({tasks:{},done:{},plans:{},people:{},feedback:{},meta:{},todos:{}});
+const COLLS=["tasks","done","plans","people","feedback","meta","todos","xmas"];
+const empty=()=>({tasks:{},done:{},plans:{},people:{},feedback:{},meta:{},todos:{},xmas:{}});
 const readJSON=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 function normal(x){const o=empty();if(x&&typeof x==="object")for(const c of COLLS)if(x[c]&&typeof x[c]==="object")o[c]={...x[c]};return o}
 function merge(a,b){const o=empty();for(const c of COLLS){o[c]={...a[c]};for(const[k,v]of Object.entries(b[c]||{}))if(!o[c][k]||(v.u||0)>(o[c][k].u||0))o[c][k]=v}return o}
@@ -272,9 +272,12 @@ function weekItems(W){
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const TICK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const TABS=["Week","To-do","Tasks","History","Settings","About"];
-const VERSION="2.1.0";
+const TABS_ALL=["Week","To-do","Christmas","Tasks","History","Settings","About"];
+const showXmas=()=>{const m=+S.today.slice(5,7);return m>=10||xmasItems().some(i=>!i.bought)};
+const TABS_NOW=()=>TABS_ALL.filter(t=>t!=="Christmas"||showXmas());
+const VERSION="2.2.0";
 const CHANGES=[
+ ["2.2.0","12 Dec 2026",["New Christmas tab: people, their presents and rough prices, with totals for each person and for everyone","Tick a present when it's bought; you can change the price to what it actually cost","Penny Hunter shows the Christmas totals too"]],
  ["2.1.0","5 Dec 2026",["New To-do tab: a shared list of one-off jobs that anyone can add to and tick off","Optional due date and who added it; done items stay visible for 30 days"]],
  ["2.0.0","Nov 2026",["Installs as an app on phones and laptops, and works offline","Everyone signs in with their own Google account or email","Invite-only households of up to 4, managed in Settings → Household","Changes show on everyone's devices within seconds"]],
  ["1.1.0","10 Nov 2026",["About tab with version and release notes","Feedback: write ideas in the app, see everyone's list, email it or copy it to Claude","Copy / paste backup that works everywhere","Shared data lives on GitHub, so clearing the browser can't lose it"]],
@@ -289,8 +292,8 @@ function render(force){
   if(S.auth!=="ready"){$("tabs").innerHTML="";$("view").innerHTML=viewGate();return}
   const sc=window.scrollY;
   const nTodo=openTodos().length;
-  $("tabs").innerHTML=TABS.map(t=>`<button data-act="tab" data-v="${t}" ${t===S.tab?'aria-current="page"':""}>${t}${t==="To-do"&&nTodo?` <span class="count">${nTodo}</span>`:""}</button>`).join("");
-  $("view").innerHTML=({Week:viewWeek,"To-do":viewTodo,Tasks:viewTasks,History:viewHistory,Settings:viewSettings,About:viewAbout})[S.tab]();
+  $("tabs").innerHTML=TABS_NOW().map(t=>`<button data-act="tab" data-v="${t}" ${t===S.tab?'aria-current="page"':""}>${t}${t==="To-do"&&nTodo?` <span class="count">${nTodo}</span>`:""}</button>`).join("");
+  $("view").innerHTML=({Week:viewWeek,"To-do":viewTodo,Christmas:viewXmas,Tasks:viewTasks,History:viewHistory,Settings:viewSettings,About:viewAbout})[S.tab]();
   window.scrollTo(0,sc);
 }
 function statusPill(){
@@ -430,6 +433,50 @@ function viewGate(){
 const todos=()=>Object.values(D.todos).filter(x=>!x.del);
 const openTodos=()=>todos().filter(x=>!x.done).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999")||(a.created||0)-(b.created||0));
 function todoFrom(){try{return localStorage.getItem("dh.todoFrom")||""}catch(e){return""}}
+
+/* ===================== Christmas list ===================== */
+const XYEAR=()=>+S.today.slice(0,4);
+const xmasPeople=()=>Object.values(D.xmas).filter(x=>x.kind==="person"&&!x.del&&(x.year||XYEAR())===XYEAR()).sort((a,b)=>(a.created||0)-(b.created||0));
+const xmasItems=()=>Object.values(D.xmas).filter(x=>x.kind==="item"&&!x.del&&(x.year||XYEAR())===XYEAR());
+const money=n=>"$"+(Math.round((+n||0)*100)/100).toLocaleString("en-AU",{minimumFractionDigits:(+n||0)%1?2:0,maximumFractionDigits:2});
+const numIn=v=>{const n=parseFloat(String(v||"").replace(/[$,\s]/g,""));return isFinite(n)&&n>=0?Math.round(n*100)/100:0};
+const itemCost=i=>i.bought&&i.paid!==""&&i.paid!=null?+i.paid:+i.price||0;
+function xmasTotals(items){const planned=items.reduce((s,i)=>s+itemCost(i),0),spent=items.filter(i=>i.bought).reduce((s,i)=>s+itemCost(i),0);return{planned,spent,left:planned-spent,n:items.length,nb:items.filter(i=>i.bought).length}}
+function viewXmas(){
+  const ps=xmasPeople(),items=xmasItems(),T=xmasTotals(items);
+  let h=`<div class="head"><h1>Christmas ${XYEAR()}</h1>${statusPill()}</div>
+  <div class="card stack"><div class="row" style="justify-content:space-between;text-align:center">
+    <div class="grow"><div class="muted small">Planned</div><div class="name">${money(T.planned)}</div></div>
+    <div class="grow"><div class="muted small">Bought</div><div class="name">${money(T.spent)}</div></div>
+    <div class="grow"><div class="muted small">Left to buy</div><div class="name">${money(T.left)}</div></div></div>
+    <div class="muted small" style="text-align:center">${T.nb} of ${T.n} presents bought</div></div>
+  <div class="card stack"><div class="row"><input class="grow" type="text" id="xpName" maxlength="60" placeholder="Add a person, e.g. Mum" aria-label="New person"><button class="btn pink" data-act="xpAdd">Add</button></div></div>`;
+  if(!ps.length)h+=`<div class="card empty muted">Add the people you're buying for, then their presents.</div>`;
+  ps.forEach((p,pi)=>{
+    const its=items.filter(i=>i.person===p.id).sort((a,b)=>(a.bought?1:0)-(b.bought?1:0)||(a.created||0)-(b.created||0)),t=xmasTotals(its);
+    h+=`<div class="card stack c${pi%8}"><div class="row"><button class="grow rowbtn" data-act="xpOpen" data-id="${p.id}"><div class="name">${esc(p.name)}</div><div class="muted small">${money(t.planned)} planned · ${money(t.spent)} bought${t.left>0?` · ${money(t.left)} to go`:t.n?" · all done":""}</div></button></div>
+    ${its.map(i=>`<div class="todo${i.bought?" faded":""}"><button class="tick" data-act="xiTick" data-id="${i.id}" aria-pressed="${!!i.bought}" aria-label="${i.bought?"Untick":"Bought"} ${esc(i.text)}">${TICK}</button>
+      <button class="grow rowbtn" data-act="xiOpen" data-id="${i.id}"><div class="name">${esc(i.text)}</div><div class="muted small">${i.bought?`Bought · ${money(itemCost(i))}${i.paid!==""&&i.paid!=null&&+i.paid!==+i.price?` (planned ${money(i.price)})`:""}`:`About ${money(i.price)}`}</div></button></div>`).join("")}
+    <div class="row"><input class="grow" type="text" id="xiText-${p.id}" maxlength="80" placeholder="Present" aria-label="New present for ${esc(p.name)}"><input type="text" inputmode="decimal" id="xiPrice-${p.id}" placeholder="$" style="width:80px" aria-label="Rough price"><button class="btn" data-act="xiAdd" data-p="${p.id}">Add</button></div></div>`;
+  });
+  return h;
+}
+function sheetXItem(id){
+  const i=D.xmas[id];if(!i||i.del)return null;const ps=xmasPeople();
+  return`<div class="row"><h2 class="grow">Present</h2><button class="btn ghost" data-act="close">Close</button></div>
+  <label class="label" for="xiEText">What</label><input type="text" id="xiEText" maxlength="80" value="${esc(i.text)}">
+  <label class="label" for="xiEPrice">Rough price ($)</label><input type="text" inputmode="decimal" id="xiEPrice" value="${i.price||""}">
+  <label class="label" for="xiEPaid">Actually paid ($)</label><input type="text" inputmode="decimal" id="xiEPaid" value="${i.paid===""||i.paid==null?"":i.paid}" placeholder="Leave blank to use the rough price">
+  <label class="label" for="xiEPerson">For</label><select id="xiEPerson">${ps.map(p=>`<option value="${p.id}" ${p.id===i.person?"selected":""}>${esc(p.name)}</option>`).join("")}</select>
+  <label class="row" style="gap:8px;margin-top:10px"><input type="checkbox" id="xiEBought" ${i.bought?"checked":""}> Bought</label>
+  <div class="row" style="margin-top:14px"><button class="btn ghost danger" data-act="xiDel" data-id="${id}">${S.confirmDel==="xi:"+id?"Tap again to delete":"Delete"}</button><button class="btn" data-act="xiSave" data-id="${id}">Save</button></div>`;
+}
+function sheetXPerson(id){
+  const p=D.xmas[id];if(!p||p.del)return null;const n=xmasItems().filter(i=>i.person===id).length;
+  return`<div class="row"><h2 class="grow">Person</h2><button class="btn ghost" data-act="close">Close</button></div>
+  <label class="label" for="xpEName">Name</label><input type="text" id="xpEName" maxlength="60" value="${esc(p.name)}">
+  <div class="row" style="margin-top:14px"><button class="btn ghost danger" data-act="xpDel" data-id="${id}">${S.confirmDel==="xp:"+id?`Tap again to delete${n?` (and ${plural(n,"present")})`:""}`:"Delete"}</button><button class="btn" data-act="xpSave" data-id="${id}">Save</button></div>`;
+}
 function viewTodo(){
   const open=openTodos(),cut=addDays(S.today,-30);
   const done=todos().filter(x=>x.done&&x.done>=cut).sort((a,b)=>b.done.localeCompare(a.done)||(b.u||0)-(a.u||0));
@@ -501,7 +548,7 @@ function drawSheet(top){
   if(!S.sheet)return;
   const el=$("sheet"),old=el.querySelector(".panel"),sc=old&&!top?old.scrollTop:0;
   const{kind,arg}=S.sheet;
-  const body=kind==="task"?sheetTask(arg):kind==="edit"?sheetEdit(arg):kind==="addWeek"?sheetAddWeek():kind==="todo"?sheetTodo(arg):"";
+  const body=kind==="task"?sheetTask(arg):kind==="edit"?sheetEdit(arg):kind==="addWeek"?sheetAddWeek():kind==="todo"?sheetTodo(arg):kind==="xitem"?sheetXItem(arg):kind==="xperson"?sheetXPerson(arg):"";
   if(body===null){closeSheet();return}
   el.innerHTML=`<div class="panel" role="dialog" aria-modal="true">${body}</div>`;el.hidden=false;
   el.querySelector(".panel").scrollTop=sc;
@@ -596,7 +643,7 @@ document.addEventListener("click",e=>{
   if(e.target.id==="sheet"){closeSheet();return}
   const b=e.target.closest("[data-act]");if(!b)return;
   const a=b.dataset.act,tid=b.dataset.t;
-  if(!["delTask","rmMember","createHouse","tdDel"].includes(a)&&S.confirmDel){S.confirmDel=null}
+  if(!["delTask","rmMember","createHouse","tdDel","xiDel","xpDel"].includes(a)&&S.confirmDel){S.confirmDel=null}
   switch(a){
     case"tab":S.tab=b.dataset.v;render(true);window.scrollTo(0,0);break;
     case"wk":S.week=addDays(S.week,+b.dataset.v);render(true);break;
@@ -650,6 +697,22 @@ document.addEventListener("click",e=>{
     case"install":if(S.installEvt){S.installEvt.prompt();S.installEvt.userChoice.finally(()=>{S.installEvt=null;render(true)})}break;
     case"fbWho":S.fbWho=S.fbWho===b.dataset.p?null:b.dataset.p;for(const x of b.parentNode.children)x.setAttribute("aria-pressed",x.dataset.p===S.fbWho);break;
     case"fbAdd":{const t=$("fbText").value.trim();if(!t){$("fbText").focus();break}put("feedback",{id:"f-"+uid(),text:t,by:S.fbWho||"",date:S.today,created:Date.now(),done:false});toast("Idea saved");render(true);break}
+    case"xpAdd":{const el=$("xpName"),t=el.value.trim();if(!t){el.focus();break}
+      put("xmas",{id:"xp-"+uid(),kind:"person",name:t,year:XYEAR(),created:Date.now()});render(true);const n=$("xpName");if(n)n.focus();break}
+    case"xiAdd":{const pid=b.dataset.p,el=$("xiText-"+pid),t=el.value.trim();if(!t){el.focus();break}
+      put("xmas",{id:"xi-"+uid(),kind:"item",person:pid,text:t,price:numIn($("xiPrice-"+pid).value),paid:"",bought:"",year:XYEAR(),created:Date.now()});render(true);const n=$("xiText-"+pid);if(n)n.focus();break}
+    case"xiTick":{const i=D.xmas[b.dataset.id];if(!i)break;const was=i.bought;put("xmas",{...i,bought:was?"":S.today});
+      if(!was)toast(`Bought: ${i.text}`,[{label:"Change price",fn:()=>{S.sheet={kind:"xitem",arg:i.id};S.confirmDel=null;drawSheet(true)}}]);render(true);break}
+    case"xiOpen":S.sheet={kind:"xitem",arg:b.dataset.id};S.confirmDel=null;drawSheet(true);break;
+    case"xpOpen":S.sheet={kind:"xperson",arg:b.dataset.id};S.confirmDel=null;drawSheet(true);break;
+    case"xiSave":{const i=D.xmas[b.dataset.id],t=$("xiEText").value.trim();if(!t){$("xiEText").focus();break}
+      const paidRaw=$("xiEPaid").value.trim(),bought=$("xiEBought").checked;
+      put("xmas",{...i,text:t,price:numIn($("xiEPrice").value),paid:paidRaw===""?"":numIn(paidRaw),person:$("xiEPerson").value||i.person,bought:bought?(i.bought||S.today):""});closeSheet();toast("Saved");break}
+    case"xiDel":{const id=b.dataset.id;if(S.confirmDel!=="xi:"+id){S.confirmDel="xi:"+id;drawSheet();break}
+      const i=D.xmas[id];S.confirmDel=null;put("xmas",{...i,del:true});closeSheet();toast("Deleted",[{label:"Undo",fn:()=>{put("xmas",{...D.xmas[id],del:false});refresh()}}]);break}
+    case"xpSave":{const p=D.xmas[b.dataset.id],t=$("xpEName").value.trim();if(!t){$("xpEName").focus();break}put("xmas",{...p,name:t});closeSheet();toast("Saved");break}
+    case"xpDel":{const id=b.dataset.id;if(S.confirmDel!=="xp:"+id){S.confirmDel="xp:"+id;drawSheet();break}
+      S.confirmDel=null;const p=D.xmas[id];put("xmas",{...p,del:true});for(const i of xmasItems().filter(i=>i.person===id))put("xmas",{...i,del:true});closeSheet();toast("Deleted");break}
     case"tdAdd":{const el=$("tdText"),t=el.value.trim();if(!t){el.focus();break}
       put("todos",{id:"td-"+uid(),text:t,by:todoFrom(),created:Date.now(),done:"",due:"",notes:""});render(true);const n=$("tdText");if(n)n.focus();break}
     case"tdFrom":{const v=todoFrom()===b.dataset.p?"":b.dataset.p;try{localStorage.setItem("dh.todoFrom",v)}catch(e){}for(const x of b.parentNode.children)x.setAttribute("aria-pressed",x.dataset.p===v);break}
