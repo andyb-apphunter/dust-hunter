@@ -194,8 +194,8 @@ const SEED=[
 /* ===================== storage ===================== */
 /* All data lives in the household's Firebase database. Records are grouped into a few documents:
    tasks, people, feedback, meta, done-YYYY and plans-YYYY. Each record keeps "u" (last changed). */
-const COLLS=["tasks","done","plans","people","feedback","meta","todos","xmas"];
-const empty=()=>({tasks:{},done:{},plans:{},people:{},feedback:{},meta:{},todos:{},xmas:{}});
+const COLLS=["tasks","done","plans","people","feedback","meta","todos","xmas","lists"];
+const empty=()=>({tasks:{},done:{},plans:{},people:{},feedback:{},meta:{},todos:{},xmas:{},lists:{}});
 const readJSON=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 function normal(x){const o=empty();if(x&&typeof x==="object")for(const c of COLLS)if(x[c]&&typeof x[c]==="object")o[c]={...x[c]};return o}
 function merge(a,b){const o=empty();for(const c of COLLS){o[c]={...a[c]};for(const[k,v]of Object.entries(b[c]||{}))if(!o[c][k]||(v.u||0)>(o[c][k].u||0))o[c][k]=v}return o}
@@ -272,11 +272,12 @@ function weekItems(W){
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const TICK='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const TABS_ALL=["Week","To-do","Christmas","Tasks","History","Settings","About"];
+const TABS_ALL=["Week","To-do","Lists","Christmas","Tasks","History","Settings","About"];
 const showXmas=()=>{const m=+S.today.slice(5,7);return m>=10||xmasItems().some(i=>!i.bought)};
 const TABS_NOW=()=>TABS_ALL.filter(t=>t!=="Christmas"||showXmas());
-const VERSION="2.2.0";
+const VERSION="2.3.0";
 const CHANGES=[
+ ["2.3.0","12 Dec 2026",["New Lists tab: shared checklists you can reuse, like packing lists or rooms to declutter","Untick everything to use a list again"]],
  ["2.2.0","12 Dec 2026",["New Christmas tab: people, their presents and rough prices, with totals for each person and for everyone","Tick a present when it's bought; you can change the price to what it actually cost","Penny Hunter shows the Christmas totals too"]],
  ["2.1.0","5 Dec 2026",["New To-do tab: a shared list of one-off jobs that anyone can add to and tick off","Optional due date and who added it; done items stay visible for 30 days"]],
  ["2.0.0","Nov 2026",["Installs as an app on phones and laptops, and works offline","Everyone signs in with their own Google account or email","Invite-only households of up to 4, managed in Settings → Household","Changes show on everyone's devices within seconds"]],
@@ -293,7 +294,7 @@ function render(force){
   const sc=window.scrollY;
   const nTodo=openTodos().length;
   $("tabs").innerHTML=TABS_NOW().map(t=>`<button data-act="tab" data-v="${t}" ${t===S.tab?'aria-current="page"':""}>${t}${t==="To-do"&&nTodo?` <span class="count">${nTodo}</span>`:""}</button>`).join("");
-  $("view").innerHTML=({Week:viewWeek,"To-do":viewTodo,Christmas:viewXmas,Tasks:viewTasks,History:viewHistory,Settings:viewSettings,About:viewAbout})[S.tab]();
+  $("view").innerHTML=({Week:viewWeek,"To-do":viewTodo,Lists:viewLists,Christmas:viewXmas,Tasks:viewTasks,History:viewHistory,Settings:viewSettings,About:viewAbout})[S.tab]();
   window.scrollTo(0,sc);
 }
 function statusPill(){
@@ -434,6 +435,32 @@ const todos=()=>Object.values(D.todos).filter(x=>!x.del);
 const openTodos=()=>todos().filter(x=>!x.done).sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999")||(a.created||0)-(b.created||0));
 function todoFrom(){try{return localStorage.getItem("dh.todoFrom")||""}catch(e){return""}}
 
+/* ===================== Lists (reusable shared checklists) ===================== */
+const allLists=()=>Object.values(D.lists).filter(x=>x.kind==="list"&&!x.del).sort((a,b)=>(a.created||0)-(b.created||0));
+const listItems=lid=>Object.values(D.lists).filter(x=>x.kind==="item"&&x.list===lid&&!x.del).sort((a,b)=>(a.done?1:0)-(b.done?1:0)||(a.created||0)-(b.created||0));
+function curList(){const ls=allLists();let id="";try{id=localStorage.getItem("dh.list")||""}catch(e){}return ls.find(l=>l.id===id)||ls[0]||null}
+function viewLists(){
+  const ls=allLists(),cur=curList();
+  let h=`<div class="head"><h1>Lists</h1>${statusPill()}</div>
+  <div class="muted small">Checklists to reuse: packing, shopping for a project, rooms to declutter. Everyone in the household sees them.</div>
+  <div class="card stack"><div class="row"><input class="grow" type="text" id="lsName" maxlength="60" placeholder="New list, e.g. Holiday packing" aria-label="New list"><button class="btn pink" data-act="lsAdd">Add</button></div>
+  ${ls.length?`<div class="who" aria-label="Lists">${ls.map((l,i)=>`<button class="c${i%8}" data-act="lsPick" data-id="${l.id}" aria-pressed="${cur&&cur.id===l.id}">${esc(l.name)}</button>`).join("")}</div>`:""}</div>`;
+  if(!cur)return h+`<div class="card empty muted">No lists yet. Make one above.</div>`;
+  const its=listItems(cur.id),nd=its.filter(i=>i.done).length,ci=ls.findIndex(l=>l.id===cur.id)%8;
+  h+=`<div class="card stack c${ci}"><div class="row"><h2 class="grow">${esc(cur.name)}</h2><span class="muted small">${nd} of ${its.length}</span></div>
+   ${its.map(i=>`<div class="todo${i.done?" faded":""}"><button class="tick" data-act="liTick" data-id="${i.id}" aria-pressed="${!!i.done}" aria-label="${i.done?"Untick":"Tick"} ${esc(i.text)}">${TICK}</button>
+     <div class="grow name" style="padding-top:10px;overflow-wrap:anywhere">${esc(i.text)}</div><button class="btn ghost" data-act="liDel" data-id="${i.id}" aria-label="Remove ${esc(i.text)}">✕</button></div>`).join("")}
+   <div class="row"><input class="grow" type="text" id="liText" maxlength="120" placeholder="Add an item" aria-label="New item"><button class="btn" data-act="liAdd" data-l="${cur.id}">Add</button></div>
+   <div class="row">${nd?`<button class="btn ghost grow" data-act="lsReset" data-id="${cur.id}">Untick all</button>`:""}<button class="btn ghost grow" data-act="lsOpen" data-id="${cur.id}">Rename or delete</button></div></div>`;
+  return h;
+}
+function sheetList(id){
+  const l=D.lists[id];if(!l||l.del)return null;const n=listItems(id).length;
+  return`<div class="row"><h2 class="grow">List</h2><button class="btn ghost" data-act="close">Close</button></div>
+  <label class="label" for="lsEName">Name</label><input type="text" id="lsEName" maxlength="60" value="${esc(l.name)}">
+  <div class="row" style="margin-top:14px"><button class="btn ghost danger" data-act="lsDel" data-id="${id}">${S.confirmDel==="ls:"+id?`Tap again to delete${n?` (and ${plural(n,"item")})`:""}`:"Delete"}</button><button class="btn" data-act="lsSave" data-id="${id}">Save</button></div>`;
+}
+
 /* ===================== Christmas list ===================== */
 const XYEAR=()=>+S.today.slice(0,4);
 const xmasPeople=()=>Object.values(D.xmas).filter(x=>x.kind==="person"&&!x.del&&(x.year||XYEAR())===XYEAR()).sort((a,b)=>(a.created||0)-(b.created||0));
@@ -548,7 +575,7 @@ function drawSheet(top){
   if(!S.sheet)return;
   const el=$("sheet"),old=el.querySelector(".panel"),sc=old&&!top?old.scrollTop:0;
   const{kind,arg}=S.sheet;
-  const body=kind==="task"?sheetTask(arg):kind==="edit"?sheetEdit(arg):kind==="addWeek"?sheetAddWeek():kind==="todo"?sheetTodo(arg):kind==="xitem"?sheetXItem(arg):kind==="xperson"?sheetXPerson(arg):"";
+  const body=kind==="task"?sheetTask(arg):kind==="edit"?sheetEdit(arg):kind==="addWeek"?sheetAddWeek():kind==="todo"?sheetTodo(arg):kind==="xitem"?sheetXItem(arg):kind==="xperson"?sheetXPerson(arg):kind==="list"?sheetList(arg):"";
   if(body===null){closeSheet();return}
   el.innerHTML=`<div class="panel" role="dialog" aria-modal="true">${body}</div>`;el.hidden=false;
   el.querySelector(".panel").scrollTop=sc;
@@ -643,7 +670,7 @@ document.addEventListener("click",e=>{
   if(e.target.id==="sheet"){closeSheet();return}
   const b=e.target.closest("[data-act]");if(!b)return;
   const a=b.dataset.act,tid=b.dataset.t;
-  if(!["delTask","rmMember","createHouse","tdDel","xiDel","xpDel"].includes(a)&&S.confirmDel){S.confirmDel=null}
+  if(!["delTask","rmMember","createHouse","tdDel","xiDel","xpDel","lsDel"].includes(a)&&S.confirmDel){S.confirmDel=null}
   switch(a){
     case"tab":S.tab=b.dataset.v;render(true);window.scrollTo(0,0);break;
     case"wk":S.week=addDays(S.week,+b.dataset.v);render(true);break;
@@ -697,6 +724,16 @@ document.addEventListener("click",e=>{
     case"install":if(S.installEvt){S.installEvt.prompt();S.installEvt.userChoice.finally(()=>{S.installEvt=null;render(true)})}break;
     case"fbWho":S.fbWho=S.fbWho===b.dataset.p?null:b.dataset.p;for(const x of b.parentNode.children)x.setAttribute("aria-pressed",x.dataset.p===S.fbWho);break;
     case"fbAdd":{const t=$("fbText").value.trim();if(!t){$("fbText").focus();break}put("feedback",{id:"f-"+uid(),text:t,by:S.fbWho||"",date:S.today,created:Date.now(),done:false});toast("Idea saved");render(true);break}
+    case"lsAdd":{const el=$("lsName"),t=el.value.trim();if(!t){el.focus();break}const id="l-"+uid();put("lists",{id,kind:"list",name:t,created:Date.now()});try{localStorage.setItem("dh.list",id)}catch(e){}render(true);const n=$("liText");if(n)n.focus();break}
+    case"lsPick":try{localStorage.setItem("dh.list",b.dataset.id)}catch(e){}render(true);break;
+    case"liAdd":{const el=$("liText"),t=el.value.trim();if(!t){el.focus();break}put("lists",{id:"li-"+uid(),kind:"item",list:b.dataset.l,text:t,done:"",created:Date.now()});render(true);const n=$("liText");if(n)n.focus();break}
+    case"liTick":{const i=D.lists[b.dataset.id];if(!i)break;put("lists",{...i,done:i.done?"":S.today});render(true);break}
+    case"liDel":{const i=D.lists[b.dataset.id];if(!i)break;put("lists",{...i,del:true});toast("Removed",[{label:"Undo",fn:()=>{put("lists",{...D.lists[i.id],del:false});refresh()}}]);render(true);break}
+    case"lsReset":{for(const i of listItems(b.dataset.id))if(i.done)put("lists",{...i,done:""});toast("All unticked");render(true);break}
+    case"lsOpen":S.sheet={kind:"list",arg:b.dataset.id};S.confirmDel=null;drawSheet(true);break;
+    case"lsSave":{const l=D.lists[b.dataset.id],t=$("lsEName").value.trim();if(!t){$("lsEName").focus();break}put("lists",{...l,name:t});closeSheet();toast("Saved");break}
+    case"lsDel":{const id=b.dataset.id;if(S.confirmDel!=="ls:"+id){S.confirmDel="ls:"+id;drawSheet();break}
+      S.confirmDel=null;const l=D.lists[id];put("lists",{...l,del:true});for(const i of listItems(id))put("lists",{...i,del:true});closeSheet();toast("Deleted");break}
     case"xpAdd":{const el=$("xpName"),t=el.value.trim();if(!t){el.focus();break}
       put("xmas",{id:"xp-"+uid(),kind:"person",name:t,year:XYEAR(),created:Date.now()});render(true);const n=$("xpName");if(n)n.focus();break}
     case"xiAdd":{const pid=b.dataset.p,el=$("xiText-"+pid),t=el.value.trim();if(!t){el.focus();break}
